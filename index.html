@@ -1,0 +1,199 @@
+<!doctype html>
+<!--
+  Duet's OAuth consent page (Phase 5). Supabase Auth sends you here when an AI assistant such as
+  Claude asks to use your Duet. You sign in, see which assistant it is and where it will send you,
+  and approve or deny. Built from tool/consent/consent.html by tool/consent/build.py; Harsimar puts
+  the built files on GitHub Pages (HARSIMAR.md). Uses only the public project URL and publishable key.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zcjYSGxJusAfv7ChSPCR9fyK+Vn9wSOiDkZnW5s4koA=' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js; connect-src https://afidzzirxcjubgjuhpvv.supabase.co; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>Connect an assistant to Duet</title>
+<style>
+  :root { --bg: #faf7f2; --card: #fff; --ink: #1f1b16; --muted: #6b6259; --accent: #3d6b5a; --warn: #a33a2b; --line: #e6dfd5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161412; --card: #201d1a; --ink: #f2ede6; --muted: #a59c92; --accent: #7fb59f; --warn: #ef8a7a; --line: #34302b; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; padding: 32px 16px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-top: 20px; }
+  label { display: block; font-size: .9rem; color: var(--muted); margin: 12px 0 4px; }
+  input { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--bg); color: var(--ink); }
+  button { width: 100%; padding: 12px; margin-top: 16px; border-radius: 10px; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; }
+  .secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .ok { color: var(--accent); font-weight: 600; }
+  ul { padding-left: 20px; margin: 8px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Duet</h1>
+  <p class="muted">Connect an AI assistant to your Duet.</p>
+
+  <section id="start" class="card" hidden>
+    <p>This page is used when you connect an assistant such as Claude or ChatGPT to Duet. Start from the assistant's settings, not from here.</p>
+  </section>
+
+  <form id="signin" class="card" hidden>
+    <p>Sign in with your Duet account to continue.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+
+  <form id="code" class="card" hidden>
+    <p>Two-step sign-in is on for your account. Enter the 6-digit code from your authenticator app.</p>
+    <label for="totp">Code</label>
+    <input id="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+    <button class="primary" type="submit">Continue</button>
+  </form>
+
+  <section id="consent" class="card" hidden>
+    <p><strong id="client"></strong> wants to use your Duet as you.</p>
+    <p class="muted">After you decide, you go back to <strong id="host"></strong>.</p>
+    <p id="known" class="ok" hidden>That is the assistant's own website.</p>
+    <p id="unknown" class="warn" hidden>That isn't Claude's or ChatGPT's website. Only allow this if you know exactly what it is and just started it yourself.</p>
+    <p>It will be able to:</p>
+    <ul>
+      <li>read your plans, days, history and check-ins, and what your partner shares with you;</li>
+      <li>add, change, move and archive items in your plans (your partner's only where they gave you edit access);</li>
+      <li>log your tasks and check in for today and the 3 days before.</li>
+    </ul>
+    <p class="muted">It can't delete anything for good or read your partner's private answers. Changes it makes show "by <span id="client2"></span>" in the app. You can disconnect it any time in Duet: You → AI assistants.</p>
+    <button id="approve" class="primary" type="button">Allow</button>
+    <button id="deny" class="secondary" type="button">Don't allow</button>
+  </section>
+
+  <p id="message" class="card" hidden></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+<script>(() => {
+  "use strict";
+  const SUPABASE_URL = "https://afidzzirxcjubgjuhpvv.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_YKoMHk0epCmEPxSSPMfSWg_34k9eUKL";
+  // Where an assistant sends you back to when it is the real thing.
+  const KNOWN_HOSTS = ["claude.ai", "claude.com", "chatgpt.com", "chat.openai.com"];
+  const $ = (id) => document.getElementById(id);
+  const show = (id) => { for (const s of ["start", "signin", "code", "consent", "message"]) $(s).hidden = s !== id; };
+  const say = (text) => { $("message").textContent = text; show("message"); };
+
+  // Never inside someone else's page (a frame could trick you into clicking Allow).
+  if (window.top !== window.self) { document.body.textContent = ""; return; }
+
+  const id = new URLSearchParams(location.search).get("authorization_id");
+  if (!id) { show("start"); return; }
+  // Supabase's ids are letters and digits; anything else could steer the calls below elsewhere.
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(id)) { say("This link isn't valid. Start connecting again from the assistant."); return; }
+
+  // The session lives only in this page and ends when you decide: nothing is stored in the browser.
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+
+  async function leave(url) {
+    await db.auth.signOut({ scope: "local" }).catch(() => {});
+    location.replace(url);
+  }
+
+  // Set once the code from the authenticator app was accepted (two-step sign-in).
+  let twoStep = false;
+  let clientId = "";
+
+  async function decide(approve) {
+    $("approve").disabled = $("deny").disabled = true;
+    if (approve) {
+      // Tells Duet's database that this Allow comes from you, signed in properly. With two-step
+      // sign-in the database lets the assistant in only after this; without it, nothing depends on it.
+      const { error: refused } = await db.rpc("approve_assistant", { p_client_id: clientId });
+      if (refused && twoStep) {
+        await db.auth.signOut({ scope: "local" }).catch(() => {});
+        say("That didn't work. Start connecting again from the assistant.");
+        return;
+      }
+    }
+    const call = approve ? db.auth.oauth.approveAuthorization : db.auth.oauth.denyAuthorization;
+    const { data, error } = await call.call(db.auth.oauth, id, { skipBrowserRedirect: true });
+    if (error || !data?.redirect_url) {
+      await db.auth.signOut({ scope: "local" }).catch(() => {});
+      say("That didn't work. Start connecting again from the assistant.");
+      return;
+    }
+    say(approve ? "Allowed. Taking you back…" : "Not allowed. Taking you back…");
+    await leave(data.redirect_url);
+  }
+
+  async function ask() {
+    const { data, error } = await db.auth.oauth.getAuthorizationDetails(id);
+    if (error || !data) {
+      await db.auth.signOut({ scope: "local" }).catch(() => {});
+      say("This request has expired or was already used. Start connecting again from the assistant.");
+      return;
+    }
+    if (data.redirect_url) { await leave(data.redirect_url); return; } // already allowed earlier
+    clientId = String(data.client?.id || "");
+    // Known only for a secure web address on the assistant's own site: an app link such as
+    // "some.app://claude.ai/…" can carry the same host name but goes somewhere else entirely.
+    let target = null;
+    try { target = new URL(data.redirect_uri); } catch { target = null; }
+    const host = target && target.protocol === "https:" ? target.hostname : "";
+    const name = (data.client?.name || "An unnamed app").slice(0, 60);
+    $("client").textContent = name;
+    $("client2").textContent = name;
+    $("host").textContent = target ? (target.protocol === "https:" ? target.origin : target.protocol + "//" + target.host) : "an unknown address";
+    const known = host !== "" && KNOWN_HOSTS.some((h) => host === h || host.endsWith("." + h));
+    $("known").hidden = !known;
+    $("unknown").hidden = known;
+    $("approve").onclick = () => decide(true);
+    $("deny").onclick = () => decide(false);
+    show("consent");
+  }
+
+  $("signin").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector("button");
+    button.disabled = true;
+    const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+    button.disabled = false;
+    if (error) { alert("That email and password don't match."); return; }
+    $("password").value = "";
+    // Two-step sign-in: the code comes before anything else (the database insists on it too).
+    const factors = await db.auth.mfa.listFactors();
+    if (factors.error) {
+      await db.auth.signOut({ scope: "local" }).catch(() => {});
+      say("That didn't work. Start connecting again from the assistant.");
+      return;
+    }
+    const factor = (factors.data?.totp || []).find((f) => f.status === "verified");
+    if (!factor) { await ask(); return; }
+    $("code").dataset.factor = factor.id;
+    show("code");
+    $("totp").focus();
+  });
+
+  $("code").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector("button");
+    const code = $("totp").value.replace(/\s/g, "");
+    if (!/^[0-9]{6}$/.test(code)) { alert("Enter the 6 digits your authenticator app shows."); return; }
+    button.disabled = true;
+    const { error } = await db.auth.mfa.challengeAndVerify({ factorId: event.target.dataset.factor, code });
+    button.disabled = false;
+    if (error) { alert("That code didn't work. Check the time on your phone and try the newest code."); return; }
+    $("totp").value = "";
+    twoStep = true;
+    await ask();
+  });
+  show("signin");
+})();
+</script>
+</body>
+</html>
